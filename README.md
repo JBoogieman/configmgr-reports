@@ -1,6 +1,6 @@
 # ConfigMgr Reports 1.6.0
 
-13 SQL Server Reporting Services reports for Configuration Manager. They read the site's own data through
+14 SQL Server Reporting Services reports for Configuration Manager. They read the site's own data through
 the same role-based views the built-in reports use, so each person sees only the devices and collections their
 ConfigMgr security scopes allow. Nothing is installed on the site database and nothing extra is inventoried:
 default hardware inventory is enough.
@@ -54,6 +54,7 @@ Read-only: every query is a single SELECT.
 - **Device one-pager**: Everything ConfigMgr knows about one device on one page. Type its name.
 - **Disk space**: Free space on C: for each device in a collection, which way it's heading from inventory history, and when it'll be low at that rate, by model family and generation. Low: below the limit now. Running out: will be below it within the look-ahead at its recent rate (the trend needs 3 or more inventory figures over a week). Click a family to open it.
 - **Executive summary**: The state of the devices in a collection on one page. Green meets the target, amber is close, red needs work. Click a tile for the detail.
+- **Fleet at a glance**: Valid client devices in a collection, how many are active, and their Windows builds.
 - **Fleet by model**: Devices in a collection by model family and generation: how many are in use, unused or not seen, with their Windows release, RAM, C: free space and BIOS. Click a family to open it. In use: someone signed in at it recently. Unused: checks in with the site, but nobody signed in (the ones to reclaim). Not seen: no recent contact. Unknown: no sign-in data from it.
 - **Hardware lifecycle**: Devices in a collection by model family and generation: how old they are, how many went quiet over the last few months and how fast that is per year, and what likely replaced them. ConfigMgr deletes devices that stop checking in, so this counts what went quiet in the window, out of what was there when it began. Set the window to the site's Delete Aged Discovery Data setting. Click a family to open it.
 - **Installed software**: Type part of a program name to see its versions, the devices that have it, or the devices that do not. Leave it blank for the 200 programs on the most devices. From Add/Remove Programs, 32 and 64-bit.
@@ -68,3 +69,5 @@ report server's time zone. Each report says which.
 
 `.\Reports\Show-Query.ps1 .\Reports\Queries\<Report>\<Dataset>.sql -Copy` puts a query on the clipboard with a
 test line at the top (`@UserSIDs = 'disabled'` means no role-based filter, which only works in SSMS).
+
+Free and open source (MIT, see LICENSE). Source, updates and issues: https://github.com/JBoogieman/configmgr-reports

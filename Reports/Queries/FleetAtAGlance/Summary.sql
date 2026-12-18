@@ -1,0 +1,23 @@
+/*
+Fleet at a glance / Summary
+SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001';
+*/
+SELECT
+    COUNT(*) AS ValidDevices,
+    SUM(CASE WHEN ch.ClientActiveStatus = 1 THEN 1 ELSE 0 END) AS Active,
+    SUM(CASE WHEN ch.ResourceID IS NOT NULL AND ISNULL(ch.ClientActiveStatus, 0) <> 1 THEN 1 ELSE 0 END) AS Inactive,
+    SUM(CASE WHEN ch.ResourceID IS NULL THEN 1 ELSE 0 END) AS NoHealthData,
+    CAST(100.0 * SUM(CASE WHEN ch.ClientActiveStatus = 1 THEN 1 ELSE 0 END)
+         / NULLIF(COUNT(*), 0) AS decimal(5, 1)) AS ActivePercent,
+    MAX(ws.LastHWScan) AS NewestHardwareInventory
+FROM dbo.fn_rbac_FullCollectionMembership(@UserSIDs) AS fcm
+INNER JOIN dbo.fn_rbac_R_System(@UserSIDs) AS sys
+    ON sys.ResourceID = fcm.ResourceID
+LEFT JOIN dbo.fn_rbac_CH_ClientSummary(@UserSIDs) AS ch
+    ON ch.ResourceID = sys.ResourceID
+LEFT JOIN dbo.fn_rbac_GS_WORKSTATION_STATUS(@UserSIDs) AS ws
+    ON ws.ResourceID = sys.ResourceID
+WHERE fcm.CollectionID = @CollID
+  AND sys.Client0 = 1
+  AND ISNULL(sys.Obsolete0, 0) = 0
+  AND ISNULL(sys.Decommissioned0, 0) = 0
