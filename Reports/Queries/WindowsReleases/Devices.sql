@@ -148,5 +148,7 @@ SELECT
     c.TargetBuildNo
 FROM Classified AS c
 ORDER BY c.Family, c.Generation, c.Device
--- A fresh plan for each run: a 900-device collection and All Systems need different ones.
-OPTION (RECOMPILE)
+-- The newer row estimates, whatever the site database is set to. With the legacy estimator (a database option some
+-- sites turn on) this query's plan for the ConfigMgr security functions took minutes even for 600 devices; with
+-- this hint, under a second (Dec 2026). A hint only: the rows are the same.
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'))
