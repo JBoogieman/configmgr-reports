@@ -2,22 +2,58 @@
 Windows releases / Devices
 SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @TargetBuild nvarchar(10) = N'0';
 */
+SET NOCOUNT ON;
+DROP TABLE IF EXISTS #Members, #Models, #OS, #Health, #Verdicts;
+
+-- 1. The collection's valid clients. Step 2 reads ConfigMgr only for these.
+SELECT sys.ResourceID, sys.Name0 AS Device, ISNULL(sys.OSBranch01, 0) AS Branch
+INTO #Members
+FROM dbo.fn_rbac_FullCollectionMembership(@UserSIDs) AS fcm
+INNER JOIN dbo.fn_rbac_R_System(@UserSIDs) AS sys
+    ON sys.ResourceID = fcm.ResourceID
+WHERE fcm.CollectionID = @CollID
+  AND sys.Client0 = 1
+  AND ISNULL(sys.Obsolete0, 0) = 0
+  AND ISNULL(sys.Decommissioned0, 0) = 0
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'));
+CREATE CLUSTERED INDEX IX_Members ON #Members (ResourceID);
+
+-- 2. One temp table per source, for the members only. All rows a member has, as the joins below expect.
+WITH
+--#include ModelNames
+SELECT mn.ResourceID, mn.Manufacturer, mn.Model, mn.Family, mn.Generation
+INTO #Models
+FROM ModelNames AS mn
+WHERE mn.ResourceID IN (SELECT m.ResourceID FROM #Members AS m)
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'));
+CREATE CLUSTERED INDEX IX_Models ON #Models (ResourceID);
+
+SELECT x.ResourceID, x.Caption0, x.BuildNumber0, x.InstallDate0
+INTO #OS
+FROM dbo.fn_rbac_GS_OPERATING_SYSTEM(@UserSIDs) AS x
+WHERE x.ResourceID IN (SELECT m.ResourceID FROM #Members AS m)
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'));
+CREATE CLUSTERED INDEX IX_OS ON #OS (ResourceID);
+
+SELECT x.ResourceID, x.LastActiveTime
+INTO #Health
+FROM dbo.fn_rbac_CH_ClientSummary(@UserSIDs) AS x
+WHERE x.ResourceID IN (SELECT m.ResourceID FROM #Members AS m)
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'));
+CREATE CLUSTERED INDEX IX_Health ON #Health (ResourceID);
+
+-- Each member's appraiser keys. Filtered in step 3: filtering here made SQL Server's older estimates pick a slow plan.
+SELECT x.ResourceID, x.Version0, x.UpgExU0, x.Reason0
+INTO #Verdicts
+FROM dbo.fn_rbac_GS_UPGRADE_EXPERIENCE_INDICATORS(@UserSIDs) AS x
+WHERE x.ResourceID IN (SELECT m.ResourceID FROM #Members AS m)
+OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'));
+CREATE CLUSTERED INDEX IX_Verdicts ON #Verdicts (ResourceID);
+
+-- 3. The report's rows, from the temp tables only.
 WITH
 --#include ReleaseNames
-,
---#include ModelNames
-, Members AS (
-    -- The collection's valid clients: every other step works from these, not the whole site.
-    SELECT sys.ResourceID, sys.Name0 AS Device, ISNULL(sys.OSBranch01, 0) AS Branch
-    FROM dbo.fn_rbac_FullCollectionMembership(@UserSIDs) AS fcm
-    INNER JOIN dbo.fn_rbac_R_System(@UserSIDs) AS sys
-        ON sys.ResourceID = fcm.ResourceID
-    WHERE fcm.CollectionID = @CollID
-      AND sys.Client0 = 1
-      AND ISNULL(sys.Obsolete0, 0) = 0
-      AND ISNULL(sys.Decommissioned0, 0) = 0
-),
-Base AS (
+, Base AS (
     SELECT
         m.ResourceID,
         m.Device,
@@ -33,12 +69,12 @@ Base AS (
         v.Verdict,
         v.CheckedCode,
         v.ReasonCodes
-    FROM Members AS m
-    LEFT JOIN ModelNames AS mn
+    FROM #Members AS m
+    LEFT JOIN #Models AS mn
         ON mn.ResourceID = m.ResourceID
-    LEFT JOIN dbo.fn_rbac_GS_OPERATING_SYSTEM(@UserSIDs) AS os
+    LEFT JOIN #OS AS os
         ON os.ResourceID = m.ResourceID
-    LEFT JOIN dbo.fn_rbac_CH_ClientSummary(@UserSIDs) AS ch
+    LEFT JOIN #Health AS ch
         ON ch.ResourceID = m.ResourceID
     OUTER APPLY (
         -- The device's verdict for the newest release it was checked against. The UNV key holds no verdict.
@@ -46,7 +82,7 @@ Base AS (
                LTRIM(RTRIM(uei.UpgExU0)) AS Verdict,
                uei.Version0 AS CheckedCode,
                NULLIF(LTRIM(RTRIM(uei.Reason0)), N'') AS ReasonCodes
-        FROM dbo.fn_rbac_GS_UPGRADE_EXPERIENCE_INDICATORS(@UserSIDs) AS uei
+        FROM #Verdicts AS uei
         WHERE uei.ResourceID = m.ResourceID
           AND uei.Version0 <> N'UNV' AND NULLIF(LTRIM(RTRIM(uei.UpgExU0)), N'') IS NOT NULL
         ORDER BY RIGHT(uei.Version0, 4) DESC, uei.Version0 DESC
@@ -147,8 +183,6 @@ SELECT
              N'Windows (build ' + CAST(c.TargetBuildNo AS nvarchar(10)) + N')') AS TargetRelease,
     c.TargetBuildNo
 FROM Classified AS c
-ORDER BY c.Family, c.Generation, c.Device
--- The newer row estimates, whatever the site database is set to. With the legacy estimator (a database option some
--- sites turn on) this query's plan for the ConfigMgr security functions took minutes even for 600 devices; with
--- this hint, under a second (Dec 2026). A hint only: the rows are the same.
-OPTION (USE HINT('FORCE_DEFAULT_CARDINALITY_ESTIMATION'))
+ORDER BY c.Family, c.Generation, c.Device;
+
+DROP TABLE IF EXISTS #Members, #Models, #OS, #Health, #Verdicts;
