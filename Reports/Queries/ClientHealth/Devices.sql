@@ -25,6 +25,9 @@ WHERE fcm.CollectionID = @CollID
   AND ISNULL(sys.Decommissioned0, 0) = 0
   AND (   @Filter = N'All'
        OR (@Filter = N'Inactive' AND ISNULL(ch.ClientActiveStatus, 0) <> 1)
+       OR (@Filter = N'Active' AND ch.ClientActiveStatus = 1)
+       OR (@Filter = N'InactiveOnly' AND ch.ResourceID IS NOT NULL AND ISNULL(ch.ClientActiveStatus, 0) <> 1)
+       OR (@Filter = N'NoData' AND ch.ResourceID IS NULL)
        OR (@Filter = N'Failing' AND ch.ClientStateDescription LIKE N'%/Fail%')
        OR (@Filter = N'NotSeen30' AND ch.LastActiveTime < DATEADD(DAY, -30, GETUTCDATE())))
 ORDER BY

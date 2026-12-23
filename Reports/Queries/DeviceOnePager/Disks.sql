@@ -1,14 +1,13 @@
 /*
 Device one-pager / Disks
-SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @DeviceName nvarchar(256) = N'PC001';
+SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @DeviceName nvarchar(256) = N'PC001', @RecordID nvarchar(20) = N'';
 */
 WITH pick AS (
     SELECT TOP (1) sys.ResourceID
     FROM dbo.fn_rbac_R_System(@UserSIDs) AS sys
     WHERE sys.Name0 = @DeviceName
-      AND ISNULL(sys.Obsolete0, 0) = 0
-      AND ISNULL(sys.Decommissioned0, 0) = 0
-    ORDER BY ISNULL(sys.Client0, 0) DESC, sys.ResourceID DESC
+      AND ((ISNULL(sys.Obsolete0, 0) = 0 AND ISNULL(sys.Decommissioned0, 0) = 0) OR sys.ResourceID = TRY_CAST(@RecordID AS int))
+    ORDER BY CASE WHEN sys.ResourceID = TRY_CAST(@RecordID AS int) THEN 0 ELSE 1 END, ISNULL(sys.Client0, 0) DESC, sys.ResourceID DESC
 )
 SELECT
     ld.DeviceID0 AS Drive,

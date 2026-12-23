@@ -1,6 +1,6 @@
 /*
 Software updates / Devices
-SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Filter nvarchar(20) = N'All';
+SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Filter nvarchar(20) = N'All', @UpdateID nvarchar(20) = N'';
 */
 WITH dev AS (
     SELECT sys.ResourceID, sys.Name0 AS Device
@@ -37,7 +37,8 @@ SELECT
     CASE WHEN uss.LastErrorCode IS NULL OR uss.LastErrorCode = 0 THEN N''
          ELSE CONVERT(nvarchar(10), CAST(uss.LastErrorCode AS varbinary(4)), 1) END AS ScanError,
     CASE WHEN cdr.ClientState IS NULL THEN N''
-         WHEN cdr.ClientState = 0 THEN N'No' ELSE N'Yes' END AS PendingRestart
+         WHEN cdr.ClientState = 0 THEN N'No' ELSE N'Yes' END AS PendingRestart,
+    (SELECT MAX(loc.DisplayName) FROM dbo.fn_rbac_LocalizedCIProperties_SiteLoc(@UserSIDs) AS loc WHERE loc.CI_ID = TRY_CAST(@UpdateID AS int)) AS PickedUpdate
 FROM dev
 LEFT JOIN upd
     ON upd.ResourceID = dev.ResourceID
@@ -45,9 +46,12 @@ LEFT JOIN dbo.fn_rbac_UpdateScanStatus(@UserSIDs) AS uss
     ON uss.ResourceID = dev.ResourceID
 LEFT JOIN dbo.fn_rbac_CombinedDeviceResources(@UserSIDs) AS cdr
     ON cdr.MachineID = dev.ResourceID
-WHERE @Filter = N'All'
-   OR (@Filter = N'MissingDeployed' AND upd.MissingDeployed > 0)
-   OR (@Filter = N'NoScan' AND upd.ResourceID IS NULL)
+WHERE (@Filter = N'All'
+    OR (@Filter = N'MissingDeployed' AND upd.MissingDeployed > 0)
+    OR (@Filter = N'NoScan' AND upd.ResourceID IS NULL))
+  AND (ISNULL(@UpdateID, N'') = N'' OR EXISTS (
+        SELECT 1 FROM dbo.fn_rbac_UpdateComplianceStatus(@UserSIDs) AS one
+        WHERE one.ResourceID = dev.ResourceID AND one.CI_ID = TRY_CAST(@UpdateID AS int) AND one.Status = 2))
 ORDER BY
     CASE WHEN upd.ResourceID IS NULL THEN 0 ELSE 1 END,
     upd.MissingDeployed DESC,

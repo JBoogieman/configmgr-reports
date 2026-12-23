@@ -1,6 +1,6 @@
 /*
 Installed software / Titles
-SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Software nvarchar(200) = N'Edge';
+SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Software nvarchar(200) = N'Edge', @Version nvarchar(200) = N'';
 */
 WITH dev AS (
     SELECT sys.ResourceID
@@ -13,7 +13,9 @@ WITH dev AS (
       AND ISNULL(sys.Decommissioned0, 0) = 0
 ),
 pat AS (
-    SELECT N'%' + REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@Software, N''))), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![') + N'%' AS Pattern
+    SELECT -- A name in double quotes, as a click fills it in, means exactly that name; anything else, any part of it.
+           CASE WHEN LTRIM(RTRIM(ISNULL(@Software, N''))) LIKE N'"_%"' THEN REPLACE(REPLACE(REPLACE(REPLACE(SUBSTRING(LTRIM(RTRIM(ISNULL(@Software, N''))), 2, LEN(LTRIM(RTRIM(ISNULL(@Software, N'')))) - 2), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![')
+                ELSE N'%' + REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@Software, N''))), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![') + N'%' END AS Pattern
 )
 SELECT TOP (200)
     arp.DisplayName0 AS Title,
@@ -26,6 +28,7 @@ INNER JOIN dbo.fn_rbac_Add_Remove_Programs(@UserSIDs) AS arp
 CROSS JOIN pat
 WHERE arp.DisplayName0 IS NOT NULL
   AND arp.DisplayName0 LIKE pat.Pattern ESCAPE N'!'
+  AND (ISNULL(@Version, N'') = N'' OR ISNULL(arp.Version0, N'') = CASE WHEN @Version = N'(none)' THEN N'' ELSE @Version END)
 GROUP BY arp.DisplayName0, ISNULL(arp.Version0, N'')
 ORDER BY COUNT(DISTINCT arp.ResourceID) DESC, arp.DisplayName0, ISNULL(arp.Version0, N'')
 OPTION (RECOMPILE)
