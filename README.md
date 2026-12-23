@@ -1,4 +1,4 @@
-# ConfigMgr Reports 1.6.2
+# ConfigMgr Reports 1.6.3
 
 59 SQL Server Reporting Services reports for Configuration Manager. They read the site's own data through
 the same role-based views the built-in reports use, so each person sees only the devices and collections their
