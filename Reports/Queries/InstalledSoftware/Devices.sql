@@ -28,7 +28,9 @@ has AS (
       AND (ISNULL(@Version, N'') = N'' OR ISNULL(arp.Version0, N'') = CASE WHEN @Version = N'(none)' THEN N'' ELSE @Version END)
     GROUP BY arp.ResourceID, arp.DisplayName0, arp.Version0
 )
-SELECT TOP (5000) x.Device, x.Title, x.Version, x.Publisher, x.InstallDate, x.LastHardwareInventory
+SELECT TOP (5000) x.Device, x.Title, x.Version, x.Publisher,
+       CASE WHEN x.InstallDate LIKE N'[12][0-9][0-9][0-9][01][0-9][0-3][0-9]' THEN STUFF(STUFF(x.InstallDate, 7, 0, N'-'), 5, 0, N'-') ELSE x.InstallDate END AS InstallDate,
+       x.LastHardwareInventory
 FROM (
     SELECT dev.Device, has.Title, has.Version, has.Publisher, has.InstallDate, CAST(NULL AS datetime) AS LastHardwareInventory
     FROM dev

@@ -136,7 +136,8 @@ SELECT
     m.FirstSeen,
     CASE WHEN m.OsName LIKE N'%Workstation%' THEN 1 ELSE 0 END AS IsWorkstation,
     CASE WHEN TRY_CAST(PARSENAME(m.Build01, 1) AS int) >= 22000 THEN 1 ELSE 0 END AS IsWindows11,
-    REPLACE(ISNULL(os.Caption0, N'(no inventory)'), N'Microsoft ', N'') + CASE WHEN m.Build01 IS NULL THEN N'' ELSE N' ' + m.Build01 END AS BuildLabel,
+    os.Caption0 AS Caption,
+    os.BuildNumber0 AS BuildNumber,
     CASE WHEN h.ResourceID IS NULL THEN 3 WHEN h.ClientActiveStatus = 1 THEN 1 ELSE 2 END AS StatusOrder,
     h.ClientStateDescription,
     h.LastActiveTime,
@@ -224,11 +225,15 @@ Aged AS (
     LEFT JOIN #Serials AS sr
         ON sr.Serial = b.Serial
 ),
-Builds AS (
-    SELECT b.BuildLabel, COUNT(*) AS Devices, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, b.BuildLabel) AS Pos
+--#include ReleaseNames
+,
+OsCounts AS (
+    SELECT b.Caption, b.BuildNumber, COUNT(*) AS Devices
     FROM #Base AS b
-    GROUP BY b.BuildLabel
+    GROUP BY b.Caption, b.BuildNumber
 ),
+--#include WindowsLabels
+,
 FixHealth AS (
     SELECT b.Device,
            CASE b.StatusOrder WHEN 3 THEN N'No health data' WHEN 2 THEN N'Inactive' ELSE N'Failing health checks' END AS Detail,
@@ -276,16 +281,9 @@ PageRows AS (
            (SELECT MIN(o.TimeStamp) FROM #Obs AS o) AS TrendFrom
     FROM #Base AS b
     UNION ALL
-    SELECT N'Build', 1, bl.Pos, bl.BuildLabel, bl.Devices, NULL, NULL, NULL, NULL, NULL,
+    SELECT N'Build', 1, wl.Pos, wl.Label, wl.Devices, NULL, NULL, NULL, NULL, NULL,
            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-    FROM Builds AS bl
-    WHERE bl.Pos <= 9
-    UNION ALL
-    SELECT N'Build', 1, 10, N'Other builds', SUM(bl.Devices), NULL, NULL, NULL, NULL, NULL,
-           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-    FROM Builds AS bl
-    WHERE bl.Pos > 9
-    HAVING COUNT(*) > 0
+    FROM WindowsLabels AS wl
     UNION ALL
     SELECT N'Status', 2, s.StatusOrder, s.Status, COUNT(b.ResourceID), NULL, NULL, NULL, NULL, s.DrillFilter,
            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL

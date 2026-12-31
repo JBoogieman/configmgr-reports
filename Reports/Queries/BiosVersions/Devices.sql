@@ -50,9 +50,9 @@ SELECT
     d.AgeYears,
     d.NewestVersion,
     d.NewestDate,
-    CASE WHEN d.BiosDate IS NULL THEN N'No data' WHEN d.BiosDate < d.NewestDate THEN N'Behind' ELSE N'Newest' END AS Status,
-    CASE WHEN d.BiosDate IS NOT NULL AND d.BiosDate = d.NewestDate THEN 1 ELSE 0 END AS IsNewest,
-    CASE WHEN d.BiosDate < d.NewestDate THEN 1 ELSE 0 END AS IsBehind,
+    CASE WHEN d.BiosDate IS NULL THEN N'No data' WHEN d.BiosDate = d.NewestDate OR d.BiosVersion = d.NewestVersion THEN N'Newest' ELSE N'Behind' END AS Status,
+    CASE WHEN d.BiosDate = d.NewestDate OR (d.BiosDate IS NOT NULL AND d.BiosVersion = d.NewestVersion) THEN 1 ELSE 0 END AS IsNewest,
+    CASE WHEN d.BiosDate < d.NewestDate AND (d.BiosVersion IS NULL OR d.NewestVersion IS NULL OR d.BiosVersion <> d.NewestVersion) THEN 1 ELSE 0 END AS IsBehind,
     CASE WHEN d.BiosDate IS NULL THEN 1 ELSE 0 END AS IsNoData,
     -- A model's versions sort newest first: this counts the release date down.
     ISNULL(99999999 - CAST(CONVERT(char(8), d.BiosDate, 112) AS int), 99999999) AS VersionSort,

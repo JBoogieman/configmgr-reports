@@ -1,6 +1,6 @@
 /*
 Software usage / Programs
-SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Program nvarchar(200) = N'', @Days nvarchar(5) = N'90';
+SSMS:       DECLARE @UserSIDs nvarchar(max) = 'disabled', @CollID nvarchar(8) = N'SMS00001', @Program nvarchar(200) = N'', @Days nvarchar(5) = N'90', @Person nvarchar(200) = N'';
 */
 SET NOCOUNT ON;
 DROP TABLE IF EXISTS #Settings, #Members, #Apps;
@@ -26,7 +26,7 @@ SELECT x.ResourceID,
                 NULLIF(LTRIM(RTRIM(x.FileDescription0)), N''), x.ExplorerFileName0, N'(no name)') AS Program,
        COALESCE(NULLIF(LTRIM(RTRIM(x.CompanyName0)), N''), NULLIF(LTRIM(RTRIM(x.msiPublisher0)), N''), N'') AS Publisher,
        ISNULL(x.ExplorerFileName0, N'') AS FileName,
-       x.LastUsedTime0
+       x.LaunchCount0, x.LastUsedTime0, ISNULL(x.LastUserName0, N'') AS LastUser
 INTO #Apps
 FROM dbo.fn_rbac_GS_CCM_RECENTLY_USED_APPS(@UserSIDs) AS x
 WHERE x.ResourceID IN (SELECT m.ResourceID FROM #Members AS m)
@@ -37,17 +37,22 @@ WITH pat AS (
     SELECT LTRIM(RTRIM(ISNULL(@Program, N''))) AS Typed,
            -- A name in double quotes, as a click fills it in, means exactly that name; anything else, any part of it.
            CASE WHEN LTRIM(RTRIM(ISNULL(@Program, N''))) LIKE N'"_%"' THEN REPLACE(REPLACE(REPLACE(REPLACE(SUBSTRING(LTRIM(RTRIM(ISNULL(@Program, N''))), 2, LEN(LTRIM(RTRIM(ISNULL(@Program, N'')))) - 2), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![')
-                ELSE N'%' + REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@Program, N''))), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![') + N'%' END AS Pattern
+                ELSE N'%' + REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@Program, N''))), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![') + N'%' END AS Pattern,
+           LTRIM(RTRIM(ISNULL(@Person, N''))) AS PersonTyped,
+           CASE WHEN LTRIM(RTRIM(ISNULL(@Person, N''))) LIKE N'"_%"' THEN REPLACE(REPLACE(REPLACE(REPLACE(SUBSTRING(LTRIM(RTRIM(ISNULL(@Person, N''))), 2, LEN(LTRIM(RTRIM(ISNULL(@Person, N'')))) - 2), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![')
+                ELSE N'%' + REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@Person, N''))), N'!', N'!!'), N'%', N'!%'), N'_', N'!_'), N'[', N'![') + N'%' END AS PersonPattern
 ),
 Per_device AS (
-    -- One row per device and program: when any of its files was last run there.
-    SELECT a.ResourceID, a.Program, MAX(a.Publisher) AS Publisher, MIN(a.FileName) AS FileName, MAX(a.LastUsedTime0) AS LastUsed
+    -- One row per device and program: when any of its files was last run there. TopFile is a file's launches,
+    -- its last run and its name in one text, so the highest names the file people start most: msedge.exe, not a helper.
+    SELECT a.ResourceID, a.Program, MAX(a.Publisher) AS Publisher, MAX(RIGHT(N'0000000000' + CAST(ISNULL(a.LaunchCount0, 0) AS nvarchar(20)), 10) + CONVERT(nchar(19), ISNULL(a.LastUsedTime0, '1900-01-01'), 126) + a.FileName) AS TopFile, MAX(a.LastUsedTime0) AS LastUsed
     FROM #Apps AS a
     CROSS JOIN pat
-    WHERE pat.Typed = N''
-       OR a.Program LIKE pat.Pattern ESCAPE N'!'
-       OR (LEFT(pat.Typed, 1) <> N'"' AND a.FileName LIKE pat.Pattern ESCAPE N'!')
-       OR (LEFT(pat.Typed, 1) <> N'"' AND a.Publisher LIKE pat.Pattern ESCAPE N'!')
+    WHERE (pat.PersonTyped = N'' OR a.LastUser LIKE pat.PersonPattern ESCAPE N'!')
+      AND (pat.Typed = N''
+           OR a.Program LIKE pat.Pattern ESCAPE N'!'
+           OR (LEFT(pat.Typed, 1) <> N'"' AND a.FileName LIKE pat.Pattern ESCAPE N'!')
+           OR (LEFT(pat.Typed, 1) <> N'"' AND a.Publisher LIKE pat.Pattern ESCAPE N'!'))
     GROUP BY a.ResourceID, a.Program
 ),
 Totals AS (
@@ -57,7 +62,7 @@ Totals AS (
 SELECT TOP (200)
     pd.Program,
     MAX(pd.Publisher) AS Publisher,
-    MIN(pd.FileName) AS FileName,
+    SUBSTRING(MAX(pd.TopFile), 30, 260) AS FileName,
     COUNT(*) AS Devices,
     SUM(CASE WHEN pd.LastUsed >= s.Since THEN 1 ELSE 0 END) AS Used,
     SUM(CASE WHEN pd.LastUsed >= s.Since THEN 0 ELSE 1 END) AS NotUsed,
